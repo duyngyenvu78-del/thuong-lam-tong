@@ -4,7 +4,7 @@ import { SPEND_CONFIRM_OVER } from '../../data/config'
 import { CATEGORIES, ELEMENTS, ITEMS, type ItemDef } from '../../data/items'
 import { discipleName, useStore } from '../../store'
 import { playSfx } from '../../systems/audio'
-import { buyItem, equip, pillBoost, sellItem, sellPrice, unequip, usePillOn as givePill } from '../../systems/engine'
+import { buyItem, equip, pillBoost, sellItem, sellPrice, toggleJunk, unequip, usePillOn as givePill } from '../../systems/engine'
 import { living, masterOf } from '../../systems/tick'
 import type { Element, ItemCategory, Slot } from '../../types/game'
 import InkButton from '../common/InkButton'
@@ -84,6 +84,9 @@ export default function InventoryTab({ focusId }: { focusId?: string }) {
         <InkButton variant="ghost" className="tabular-nums" onClick={() => update((state) => sellItem(state, item.id))} data-testid={`sell-${item.id}`}>
           {t('inventory.sell', { n: sellPrice(item.id) })}
         </InkButton>
+        <InkButton variant={g.junk.includes(item.id) ? 'jade' : 'ghost'} aria-pressed={g.junk.includes(item.id)} onClick={() => update((state) => toggleJunk(state, item.id))} data-testid={`junk-${item.id}`}>
+          {t(g.junk.includes(item.id) ? 'inventory.junkOn' : 'inventory.junk')}
+        </InkButton>
       </>
     )
   }
@@ -91,8 +94,8 @@ export default function InventoryTab({ focusId }: { focusId?: string }) {
   const effect = (item: ItemDef) => {
     if (item.category === 'equipment') return t(item.slot === 'armor' ? 'item.effect.armor' : 'item.effect.weapon', { n: item.power! })
     if (item.category === 'technique') return t('item.effect.technique', { n: item.power! })
-    if (item.id === 'qiPill') return t('item.effect.qi', { n: Math.round(100 * pillBoost(g)) })
-    if (item.id === 'longevityPill') return t('item.effect.longevity', { n: Math.round(10 * pillBoost(g)) })
+    if (item.id === 'qiPill') return t('item.effect.qi', { n: Math.round(100 * pillBoost(g, person)) })
+    if (item.id === 'longevityPill') return t('item.effect.longevity', { n: Math.round(10 * pillBoost(g, person)) })
     return t(`item.${item.id}.desc`)
   }
 

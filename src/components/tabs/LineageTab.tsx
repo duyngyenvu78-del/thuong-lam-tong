@@ -7,12 +7,13 @@ import { isFading, isReadyForTribulation, living } from '../../systems/tick'
 import type { TabId } from '../../types/game'
 import TribulationModal from '../common/TribulationModal'
 import DiscipleSheet from '../lineage/DiscipleSheet'
+import Shrine from '../lineage/Shrine'
 import SectTree from '../lineage/SectTree'
 
 export default function LineageTab({ go }: { go: (tab: TabId, discipleId?: string) => void }) {
   const { t, game, emit } = useStore()
   const g = game!
-  const [mode, setMode] = useState<'tree' | 'list'>('tree')
+  const [mode, setMode] = useState<'tree' | 'list' | 'shrine'>('tree')
   const [open, setOpen] = useState<string | null>(null)
   const [trial, setTrial] = useState<string | null>(null)
   const [filter, setFilter] = useState({ realm: 'all', rank: 'all', element: 'all', fading: false })
@@ -51,21 +52,23 @@ export default function LineageTab({ go }: { go: (tab: TabId, discipleId?: strin
 
   return (
     <div className="flex h-full flex-col">
-      <div className="grid shrink-0 grid-cols-2 gap-1 border-b border-gold/50 bg-paper-2 p-1">
-        {(['tree', 'list'] as const).map((m) => (
-          <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} data-testid={`lineage-${m}`} className={`min-h-9 rounded-md text-sm font-bold ${mode === m ? 'bg-jade text-paper' : 'text-smoke'}`}>
+      <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-gold/50 bg-paper-2 p-1">
+        {(['tree', 'list', 'shrine'] as const).map((m) => (
+          <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} data-testid={`lineage-${m}`} className={`min-h-10 rounded-md px-1 text-xs leading-tight font-bold ${mode === m ? 'bg-jade text-paper' : 'text-smoke'}`}>
             {t(`lineage.mode.${m}`)}
           </button>
         ))}
       </div>
       <div className="min-h-0 flex-1">
-        {mode === 'tree' ? (
+        {mode === 'shrine' ? (
+          <Shrine />
+        ) : mode === 'tree' ? (
           <SectTree list={g.disciples} focusId={lesson === 3 ? 'tran' : null} onSelect={(d) => !d.fallen && select(d.id)} />
         ) : (
           <div className="h-full overflow-y-auto p-3">
             <div className="mb-2 grid grid-cols-2 gap-1.5">
               {select_('realm', REALM_KEYS.map((k, i) => [String(i), t(k)]))}
-              {select_('rank', (['master', 'elder', 'inner', 'outer'] as const).map((r) => [r, t(`rank.${r}`)]))}
+              {select_('rank', (['master', 'elder', 'core', 'inner', 'outer'] as const).map((r) => [r, t(`rank.${r}`)]))}
               {select_('element', ELEMENTS.map((e) => [e, t(`element.${e}`)]))}
             </div>
             <label className="mb-2 flex min-h-9 items-center gap-2 text-sm">

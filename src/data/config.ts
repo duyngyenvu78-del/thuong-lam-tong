@@ -21,3 +21,6 @@ export const MAX_BUILDING = 10
 export const REFRESH_DAYS = 3 * DAYS_PER_YEAR
 export const GIFT_STONES = 50
 export const SELL_RATE = 0.4
+export const WORK_SITES = 3
+export const INHERIT_COST = 80
+export const INHERIT_GRASS = 2

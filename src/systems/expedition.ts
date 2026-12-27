@@ -1,10 +1,11 @@
 /** Chuyến thám hiểm roguelite 6 tầng */
 import { ITEMS } from '../data/items'
 import { layerNeed, REALM_POWER, ZONES, type Zone } from '../data/realms'
-import type { Disciple, Expedition, GameState, NodeType } from '../types/game'
+import { FX } from '../data/traits'
+import type { Disciple, Expedition, GameState, NodeType, TraitId } from '../types/game'
 import { give } from './engine'
 import { addLog, pick } from './roster'
-import { addCultivation, attackOf, healthOf, highestRealm, living, masterOf } from './tick'
+import { addCultivation, attackOf, hasTrait, healthOf, highestRealm, isCultivator, living, masterOf } from './tick'
 
 export const MIN_HP_TO_GO = 40
 export const teamSlots = (g: GameState) => 2 + [2, 3, 4, 5].filter((r) => highestRealm(g) >= r).length
@@ -15,6 +16,9 @@ export const zoneOf = (id: string) => ZONES.find((z) => z.id === id)!
 export const stoneFactor = (diff: number) => (diff > 0 ? 1 / (1 + 0.72 * diff) : 1)
 export const cultivationFactor = (diff: number) => (diff > 0 ? 0.35 ** diff : 1)
 export const teamStoneFactor = (team: Disciple[], z: Zone) => stoneFactor(Math.max(0, ...team.map((d) => d.realm - z.realm)))
+
+/** Tỉ lệ người trong đội mang một Mệnh */
+const share = (team: Disciple[], id: TraitId) => team.filter((d) => hasTrait(d, id)).length / Math.max(1, team.length)
 
 export const teamHealth = (team: Disciple[]) => Math.round(team.reduce((s, d) => s + healthOf(d), 0))
 
@@ -33,7 +37,7 @@ function makeMap(tutorial: boolean): NodeType[][] {
 export function startExpedition(g: GameState, zoneId: string, ids: string[], tutorial: boolean) {
   const zone = zoneOf(zoneId)
   const team = living(g)
-    .filter((d) => ids.includes(d.id) && (tutorial || d.hp >= MIN_HP_TO_GO))
+    .filter((d) => ids.includes(d.id) && isCultivator(d) && (tutorial || d.hp >= MIN_HP_TO_GO))
     .slice(0, teamSlots(g))
   const fee = tutorial ? 0 : zone.fee
   if (g.expedition || !team.length || !zoneUnlocked(g, zone) || g.stones < fee) return false
@@ -81,15 +85,17 @@ export function resolveNode(g: GameState, choice: number, random = Math.random):
   const team = members(g, x)
   const factor = teamStoneFactor(team, zone)
   const out: NodeOutcome = { type, win: true, turns: [], foeMax: 0, hp: x.hp, stones: 0, cultivation: 0, items: [] }
-  const reward = (share: number) => (out.stones = Math.round(zone.reward * share * factor))
+  const reward = (part: number) => (out.stones = Math.round(zone.reward * part * factor))
+  const luck = team.some((d) => hasTrait(d, 'lucky')) ? 1 + FX.lucky : 1
 
   if (type === 'beast' || type === 'boss') {
     const boss = type === 'boss'
     const refAtk = 20 * REALM_POWER[zone.realm]
     const refHp = 90 * REALM_POWER[zone.realm]
     out.foeMax = Math.round(refAtk * (boss ? 5.5 : 2.2))
-    const foeAtk = refHp * 0.1 * (boss ? 1.4 : 1) * (x.tutorial ? 0.25 : 1)
-    const atk = team.reduce((s, d) => s + attackOf(g, d), 0) * (x.tutorial ? 1.5 : 1)
+    const foeAtk = refHp * 0.1 * (boss ? 1.4 : 1) * (x.tutorial ? 0.25 : 1) * (1 - FX.ironResist * share(team, 'ironHeart'))
+    const atk =
+      team.reduce((s, d) => s + attackOf(g, d) * (boss && hasTrait(d, 'heavyHand') ? 1 + FX.heavyBoss : 1), 0) * (x.tutorial ? 1.5 : 1)
     let foe = out.foeMax
     const vary = () => 0.85 + random() * 0.3
     for (let i = 0; i < 40 && foe > 0 && out.hp > 0; i++) {
@@ -106,11 +112,11 @@ export function resolveNode(g: GameState, choice: number, random = Math.random):
       reward(boss ? 1.5 : 0.5)
       out.cultivation = zone.cultivation * (boss ? 2 : 1)
       if (random() < 0.5) out.items.push(pick(['spiritGrass', 'redIron', 'beastCore'], random()))
-      if (boss && !x.tutorial && random() < 0.45 * factor) {
+      if (boss && !x.tutorial && random() < 0.45 * factor * luck) {
         const maxPrice = [200, 450, 700, 1000][zone.realm]
         out.items.push(pick(ITEMS.filter((i) => i.slot && i.price <= maxPrice && i.price > maxPrice / 6), random()).id)
       }
-      if (boss && !x.tutorial && random() < 0.25 * factor) out.items.push(pick(['qiPill', 'foundationPill', 'heartTalisman'], random()))
+      if (boss && !x.tutorial && random() < 0.25 * factor * luck) out.items.push(pick(['qiPill', 'foundationPill', 'heartTalisman'], random()))
       // Phần thưởng mở màn cố định: pháp bảo hợp hệ Chưởng môn và một Trúc Cơ Đan
       if (boss && g.isFirstTutorialRun) {
         const element = masterOf(g).element
@@ -124,7 +130,7 @@ export function resolveNode(g: GameState, choice: number, random = Math.random):
     out.hp = Math.max(x.tutorial ? 1 : 0, out.hp - Math.round(x.maxHp * 0.18))
     out.win = out.hp > 0
   } else {
-    out.hp = Math.min(x.maxHp, out.hp + Math.round(x.maxHp * 0.4))
+    out.hp = Math.min(x.maxHp, out.hp + Math.round(x.maxHp * 0.4 * (1 + FX.sleepyHeal * share(team, 'sleepy'))))
   }
   return out
 }

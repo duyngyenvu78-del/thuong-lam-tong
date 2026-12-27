@@ -12,11 +12,13 @@ import {
   recruit, recruitFee, refreshCandidates, refreshWithToken, upgrade,
 } from '../../systems/engine'
 import { MIN_HP_TO_GO, zoneUnlocked } from '../../systems/expedition'
-import { affinity, calendar, economy, gearPower, isFading, isReadyForTribulation, living, masterOf, needOf, wage } from '../../systems/tick'
+import { affinity, calendar, economy, gearPower, hasTrait, isCultivator, isFading, isReadyForTribulation, lifespanFactor, living, masterOf, materialRates, needOf, wage } from '../../systems/tick'
 import type { BuildingId, GameState, TabId, TFunction } from '../../types/game'
 import InkButton from '../common/InkButton'
 import InkFrame from '../common/InkFrame'
+import TraitBadges from '../common/TraitBadges'
 import TribulationModal from '../common/TribulationModal'
+import WorkPanel from '../sect/WorkPanel'
 import { RelicIcon } from '../screens/RelicIcon'
 
 interface Todo {
@@ -32,8 +34,10 @@ function suggestion(t: TFunction, g: GameState): Todo {
   const all = living(g)
   const name = (d: (typeof all)[number]) => discipleName(t, d)
 
-  const ready = all.find((d) => isReadyForTribulation(g, d))
+  const ready = all.find((d) => isReadyForTribulation(g, d) && isCultivator(d))
   if (ready) return { text: t('todo.trial', { name: name(ready) }), tab: 'sect', trial: ready.id }
+  const waiting = all.find((d) => isReadyForTribulation(g, d))
+  if (waiting) return { text: t('todo.promoteInner', { name: name(waiting) }), tab: 'lineage' }
 
   const fading = all.find(isFading)
   if (fading) return { text: t('todo.lifespan', { name: name(fading), n: Math.max(0, Math.ceil(fading.lifespan - fading.age)) }), tab: 'lineage', alarm: true }
@@ -50,6 +54,7 @@ function suggestion(t: TFunction, g: GameState): Todo {
   // Bí cảnh đúng cảnh giới đang có, ưu tiên đệ tử, không bao giờ gợi ý ải bị phạt
   const fit = [...all]
     .sort((a, b) => Number(a.isMaster) - Number(b.isMaster) || b.realm - a.realm)
+    .filter(isCultivator)
     .map((d) => ({ d, zone: ZONES.find((z) => z.realm === d.realm && zoneUnlocked(g, z)) }))
     .find((x) => x.zone && x.d.hp >= MIN_HP_TO_GO && g.stones >= x.zone.fee)
   if (fit) return { text: t('todo.zone', { name: name(fit.d), zone: t(`zone.${fit.zone!.id}.name`) }), tab: 'realm' }
@@ -76,6 +81,7 @@ export default function SectTab({ go }: { go: (tab: TabId, discipleId?: string) 
   const assist = !ready && !g.ftue.completed && g.ftue.step === 5 && master.realm === 0
   const todo = suggestion(t, g)
   const money = economy(g)
+  const materials = materialRates(g)
   const scale = Math.max(money.income, money.expense, 1)
   const status = gradeStatus(g)
 
@@ -143,10 +149,16 @@ export default function SectTab({ go }: { go: (tab: TabId, discipleId?: string) 
         </button>
         {detail && (
           <dl className="animate-rise mt-2 grid grid-cols-[1fr_auto] gap-x-2 border-t border-gold/40 pt-2 text-xs tabular-nums" data-testid="treasury-detail">
-            {([['vein', money.vein], ['array', money.array], ['wages', -money.wages], ['training', -money.training], ['upkeep', -money.upkeep]] as const).map(([key, value]) => (
+            {([['vein', money.vein], ['array', money.array], ['mine', money.mine], ['shop', money.shop], ['wages', -money.wages], ['training', -money.training], ['upkeep', -money.upkeep], ['saved', money.saved]] as const).map(([key, value]) => (
               <div key={key} className="contents">
                 <dt className="text-smoke">{t(`treasury.${key}`)}</dt>
-                <dd className="text-right">{value >= 0 ? '+' : ''}{value.toFixed(2)}/s</dd>
+                <dd className="text-right">{value >= 0 ? '+' : ''}{(value + 0).toFixed(2)}/s</dd>
+              </div>
+            ))}
+            {(['spiritGrass', 'redIron'] as const).map((id) => (
+              <div key={id} className="contents">
+                <dt className="text-smoke">{t(`item.${id}.name`)}</dt>
+                <dd className="text-right">{t('treasury.perMinute', { n: (materials[id] * 60).toFixed(1) })}</dd>
               </div>
             ))}
           </dl>
@@ -212,6 +224,8 @@ export default function SectTab({ go }: { go: (tab: TabId, discipleId?: string) 
         )}
       </InkFrame>
 
+      <WorkPanel />
+
       {BUILDINGS.map(({ id, icon: Icon }) => {
         const level = buildingLevel(g, id)
         const cost = buildingCost(g, id)
@@ -269,9 +283,13 @@ export default function SectTab({ go }: { go: (tab: TabId, discipleId?: string) 
                   <p className="font-serif text-sm font-bold">{discipleName(t, c)}</p>
                   <p className={c.root === 'heaven' || c.root === 'dual' ? 'font-bold text-cinnabar' : 'text-jade'}>{t(`rootFull.${c.root}`)} · {t(`element.${c.element}`)}</p>
                   <p className="tabular-nums text-smoke">
-                    {t(`gender.${c.gender}`)} · {t('stat.years', { a: c.age, b: c.lifespan })} · {t('recruit.wage', { n: wage({ rank: 'outer', root: c.root, realm: 0 }).toFixed(2) })}
+                    {t(`gender.${c.gender}`)} · {t('stat.years', { a: c.age, b: Math.round(c.lifespan * lifespanFactor(c)) })} · {t('recruit.wage', { n: wage({ rank: c.traits[1] === 'proud' ? 'inner' : 'outer', root: c.root, realm: 0, traits: c.traits }).toFixed(2) })}
                   </p>
                 </div>
+              </div>
+              <div className="mt-1.5">
+                <TraitBadges traits={c.traits} />
+                {hasTrait(c, 'proud') && <p className="mt-0.5 text-xs text-cinnabar">{t('recruit.proud')}</p>}
               </div>
               <div className="mt-1.5 flex gap-1.5">
                 <InkButton className="flex-1 !px-2 text-xs tabular-nums" disabled={g.stones < recruitFee(c)} onClick={() => enlist(c.id, recruitFee(c), false)} data-testid="hire">

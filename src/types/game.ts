@@ -1,3 +1,6 @@
+import type { GoodTrait, TraitId } from '../data/traits'
+
+export type { GoodTrait, TraitId }
 export type Locale = 'vi' | 'en' | 'zh-CN' | 'ja' | 'ko'
 export type TFunction = (key: string, params?: Record<string, string | number>) => string
 
@@ -10,7 +13,8 @@ export type Slot = 'weapon' | 'armor' | 'technique'
 export type TextSize = 'medium' | 'large'
 export type Speed = 0 | 1 | 2
 export type Root = 'five' | 'four' | 'triple' | 'dual' | 'heaven'
-export type Rank = 'master' | 'elder' | 'inner' | 'outer'
+export type Rank = 'master' | 'elder' | 'core' | 'inner' | 'outer'
+export type Job = 'farm' | 'mine' | 'shop'
 export type Gender = 'm' | 'f'
 export type BuildingId = 'array' | 'alchemy' | 'library'
 export type Ending = 'victory' | 'crisis' | 'fallen' | 'extinct'
@@ -58,6 +62,14 @@ export interface Disciple extends Named {
   hp: number
   /** Chưởng môn đã tọa hóa, chờ chọn người kế vị */
   fallen: boolean
+  /** [Mệnh tốt, Mệnh tật] */
+  traits: [GoodTrait, TraitId]
+  /** Mệnh tốt thứ hai nhận qua Sư Đồ Truyền Ấn */
+  inherited: { trait: GoodTrait; from: Named } | null
+  workAssignment: Job | null
+  /** Số lần vượt thiên kiếp */
+  trials: number
+  topRank: Rank
 }
 
 export interface Candidate extends Named {
@@ -67,12 +79,23 @@ export interface Candidate extends Named {
   age: number
   lifespan: number
   portrait: number
+  traits: [GoodTrait, TraitId]
 }
 
-export interface Tombstone extends Named {
+/** Linh vị Tổ sư trong Từ Đường */
+export interface Ancestor extends Named {
+  id: string
   year: number
   cause: 'age' | 'tribulation'
   realm: number
+  layer: number
+  rank: Rank
+  generation: number
+  trials: number
+  age: number
+  lifespan: number
+  portrait: number
+  traits: GoodTrait[]
 }
 
 export interface LogEntry {
@@ -118,7 +141,7 @@ export interface FtueStep {
 }
 
 export interface GameState {
-  version: 2
+  version: 3
   sectName: string
   grade: number
   relic: RelicId
@@ -135,7 +158,12 @@ export interface GameState {
   candidates: Candidate[]
   refreshAt: number
   nextId: number
-  deceased: Tombstone[]
+  ancestors: Ancestor[]
+  shrineSlotIds: string[]
+  /** Phần lẻ sản lượng chưa đủ một đơn vị */
+  workBuffer: { spiritGrass: number; redIron: number; sale: number }
+  /** Vật phẩm đánh dấu cho Thương Lầu tự bán */
+  junk: string[]
   inventory: Record<string, number>
   log: LogEntry[]
   expedition: Expedition | null

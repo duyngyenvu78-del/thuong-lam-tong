@@ -2,17 +2,18 @@
 const WASHES = ['#2D665B', '#9E3B33', '#B58F4E', '#4E6E82', '#6B5B7B', '#5E6B66']
 const INK = '#1E2421'
 
-function svg(body: string, wash: string) {
+function svg(body: string, wash: string, paper = '#F5EFE4') {
   const s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-<rect width="96" height="96" fill="#F5EFE4"/>
+<rect width="96" height="96" fill="${paper}"/>
 <circle cx="38" cy="36" r="30" fill="${wash}" opacity=".16"/>
 <circle cx="60" cy="58" r="32" fill="${wash}" opacity=".12"/>
 <g stroke="${INK}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none">${body}</g></svg>`
   return `data:image/svg+xml;utf8,${encodeURIComponent(s)}`
 }
 
-export function discipleAvatar(seed: number, gender: 'm' | 'f') {
-  const wash = WASHES[seed % WASHES.length]
+/** aged: sắc mực cũ cho chân dung Tổ sư trong Từ Đường */
+export function discipleAvatar(seed: number, gender: 'm' | 'f', aged = false) {
+  const wash = aged ? '#8A6D3B' : WASHES[seed % WASHES.length]
   const female = gender === 'f'
   const hair = female
     ? `<path d="M29 46C26 22 40 17 48 17s22 5 19 29c2 12 3 20 7 25-8 0-12-5-12-12M29 46c-2 12-3 20-7 25 8 0 12-5 12-12" fill="${INK}" fill-opacity=".85"/>
@@ -27,6 +28,7 @@ export function discipleAvatar(seed: number, gender: 'm' | 'f') {
 ${hair}
 <path d="M37 43q4-2 8 0M51 43q4-2 8 0M39 49h4M53 49h4M48 48v7h-2M43 59q5 ${2 + (seed % 3)} 10 0"/>`,
     wash,
+    aged ? '#E6D8B8' : '#F5EFE4',
   )
 }
 

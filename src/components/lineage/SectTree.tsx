@@ -3,11 +3,11 @@ import { LIFESPAN_WARNING } from '../../data/config'
 import { REALM_KEYS } from '../../data/realms'
 import { discipleName, useStore } from '../../store'
 import { discipleAvatar } from '../../systems/avatar'
+import { traitEffect, traitTone } from '../common/TraitBadges'
 import { isReadyForTribulation, masterOf, needOf } from '../../systems/tick'
 import type { Disciple } from '../../types/game'
 
 const W = 134
-const H = 150
 const GAP_X = 8
 const GAP_Y = 30
 const MIN = 0.5
@@ -15,7 +15,7 @@ const MAX = 1.6
 const clamp = (s: number) => Math.min(MAX, Math.max(MIN, s))
 type Mode = 'fit' | 'full' | 'master'
 
-function layout(list: Disciple[]) {
+function layout(list: Disciple[], H: number) {
   const ids = new Set(list.map((d) => d.id))
   const root = list.find((d) => d.isMaster)!
   const parentOf = (d: Disciple) => (d === root ? null : d.parentId && ids.has(d.parentId) ? d.parentId : root.id)
@@ -38,7 +38,9 @@ function layout(list: Disciple[]) {
 }
 
 export default function SectTree({ list, focusId, onSelect }: { list: Disciple[]; focusId: string | null; onSelect: (d: Disciple) => void }) {
-  const { t, game } = useStore()
+  const { t, game, settings } = useStore()
+  // Node đo bằng px nên phải cao thêm khi người chơi chọn cỡ chữ Lớn
+  const H = settings.textSize === 'large' ? 206 : 184
   const g = game!
   const box = useRef<HTMLDivElement>(null)
   const [view, setView] = useState({ x: 0, y: 0, s: 1 })
@@ -47,7 +49,7 @@ export default function SectTree({ list, focusId, onSelect }: { list: Disciple[]
   const dragged = useRef(false)
   const key = list.map((d) => `${d.id}>${d.parentId}`).join()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const tree = useMemo(() => layout(list), [key])
+  const tree = useMemo(() => layout(list, H), [key, H])
   const master = masterOf(g)
 
   const centerOn = (id: string, s: number) => {
@@ -156,6 +158,11 @@ export default function SectTree({ list, focusId, onSelect }: { list: Disciple[]
                 <span className="text-[0.625rem] leading-tight text-cinnabar">{t(`rank.${d.rank}`)}</span>
                 <span className="max-w-full font-serif text-xs leading-tight font-bold">{discipleName(t, d)}</span>
                 <span className="text-[0.625rem] leading-tight text-jade">{t('realm.layer', { realm: t(REALM_KEYS[d.realm]), n: d.layer })}</span>
+                <span className="flex max-w-full flex-wrap justify-center gap-0.5">
+                  {[...d.traits, ...(d.inherited ? [d.inherited.trait] : [])].map((id) => (
+                    <span key={id} title={traitEffect(t, id)} className={`rounded border px-0.5 text-[0.5625rem] leading-tight ${traitTone(id)}`}>{t(`trait.${id}.name`)}</span>
+                  ))}
+                </span>
                 <span className="my-0.5 h-1 w-full shrink-0 overflow-hidden rounded-full bg-paper-2">
                   <span className="block h-full bg-jade-2" style={{ width: `${Math.min(100, (d.cultivation / needOf(g, d.realm, d.layer)) * 100)}%` }} />
                 </span>

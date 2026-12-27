@@ -168,12 +168,12 @@ export default function MainLayout({ onSettings, onAway, onRestart, paused }: Pr
       </nav>
       {journal && (
         <Modal title={t('hud.journal')} sheet onClose={() => setJournal(false)}>
-          {g.deceased.length > 0 && (
+          {g.ancestors.length > 0 && (
             <section className="mb-3 rounded-md border border-gold/60 bg-paper-2 p-2" data-testid="memorial">
               <h3 className="mb-1 text-sm font-bold text-cinnabar">{t('memorial.title')}</h3>
               <ul className="grid gap-0.5 text-xs">
-                {g.deceased.map((d, i) => (
-                  <li key={i}>{t(`memorial.${d.cause}`, { name: discipleName(t, d), y: d.year })}</li>
+                {g.ancestors.map((d) => (
+                  <li key={d.id}>{t(`memorial.${d.cause}`, { name: discipleName(t, d), y: d.year })}</li>
                 ))}
               </ul>
             </section>

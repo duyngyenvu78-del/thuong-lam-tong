@@ -40,6 +40,7 @@ export default function OfflineScreen({ onClaimed }: { onClaimed: () => void }) 
             </div>
           ))}
         </div>
+        {reward.materials > 0 && <p className="mb-2 text-center text-xs tabular-nums text-jade">{t('offline.materials', { n: reward.materials })}</p>}
         <p className="mb-2 flex items-center justify-center gap-2 text-center text-sm font-bold text-cinnabar">
           <HeartPulse className="size-4 shrink-0" /> {t('offline.lifespan')}
         </p>

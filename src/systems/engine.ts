@@ -1,14 +1,19 @@
-import { GIFT_STONES, MAX_BUILDING, MAX_DISCIPLES, REFRESH_DAYS, SELL_RATE, START_STONES } from '../data/config'
+import { GIFT_STONES, INHERIT_COST, INHERIT_GRASS, MAX_BUILDING, MAX_DISCIPLES, REFRESH_DAYS, SELL_RATE, START_STONES } from '../data/config'
 import { ITEM_BY_ID, RECIPES } from '../data/items'
 import { FOUNDER_KEYS } from '../data/names'
 import { GRADE_RULES, LIFESPAN, MAX_LAYER } from '../data/realms'
-import type { BuildingId, Candidate, Disciple, GameState, Rank, RelicId, Root } from '../types/game'
-import { addLog, die, named, refreshCandidates, returnGear, detach } from './roster'
-import { addCultivation, combatPower, hasRelic, highestRealm, isReadyForTribulation, living, masterOf, needOf } from './tick'
+import { FOUNDER_TRAITS, FX, SHRINE_SLOTS } from '../data/traits'
+import type { BuildingId, Candidate, Disciple, GameState, Job, Rank, RelicId, Root } from '../types/game'
+import { addLog, die, generationOf, named, refreshCandidates, returnGear, detach } from './roster'
+import {
+  addCultivation, auras, combatPower, hasRelic, hasTrait, highestRealm, isCultivator, isReadyForTribulation,
+  jobSlots, lifespanFactor, living, masterOf, needOf, workers, workMultiplier,
+} from './tick'
 
-export { succeed, addLog } from './roster'
+export { succeed, addLog, generationOf } from './roster'
 
-export const makeDisciple = (d: Partial<Disciple> & Pick<Disciple, 'id' | 'element' | 'portrait'>): Disciple => ({
+export const makeDisciple = (d: Partial<Disciple> & Pick<Disciple, 'id' | 'element' | 'portrait' | 'traits'>): Disciple => {
+  const full: Disciple = {
   gender: 'm',
   isMaster: false,
   rank: 'inner',
@@ -25,12 +30,19 @@ export const makeDisciple = (d: Partial<Disciple> & Pick<Disciple, 'id' | 'eleme
   parentId: 'master',
   hp: 100,
   fallen: false,
+  inherited: null,
+  workAssignment: null,
+  trials: 0,
+  topRank: d.rank ?? 'inner',
   ...d,
-})
+  }
+  full.lifespan = Math.round(full.lifespan * lifespanFactor(full))
+  return full
+}
 
 export function createNewGame(sectName: string, masterName: string, relic: RelicId, legacy = { points: 0, heirloom: null as RelicId | null }): GameState {
   const g: GameState = {
-    version: 2,
+    version: 3,
     sectName,
     grade: 9,
     relic,
@@ -44,14 +56,17 @@ export function createNewGame(sectName: string, masterName: string, relic: Relic
     days: 0,
     speed: 1,
     disciples: [
-      makeDisciple({ id: 'master', name: masterName || undefined, nameKey: FOUNDER_KEYS.master, isMaster: true, rank: 'master', parentId: null, root: 'five', element: 'wood', age: 19, portrait: 1 }),
-      makeDisciple({ id: 'tran', nameKey: FOUNDER_KEYS.tran, element: 'earth', age: 21, lifespan: 82, portrait: 2 }),
-      makeDisciple({ id: 'to', gender: 'f', nameKey: FOUNDER_KEYS.to, root: 'dual', element: 'water', age: 17, lifespan: 88, portrait: 3 }),
+      makeDisciple({ id: 'master', traits: FOUNDER_TRAITS.master, name: masterName || undefined, nameKey: FOUNDER_KEYS.master, isMaster: true, rank: 'master', parentId: null, root: 'five', element: 'wood', age: 19, portrait: 1 }),
+      makeDisciple({ id: 'tran', traits: FOUNDER_TRAITS.tran, nameKey: FOUNDER_KEYS.tran, element: 'earth', age: 21, lifespan: 82, portrait: 2 }),
+      makeDisciple({ id: 'to', traits: FOUNDER_TRAITS.to, gender: 'f', nameKey: FOUNDER_KEYS.to, root: 'dual', element: 'water', age: 17, lifespan: 88, portrait: 3 }),
     ],
     candidates: [],
     refreshAt: REFRESH_DAYS,
     nextId: 1,
-    deceased: [],
+    ancestors: [],
+    shrineSlotIds: [],
+    workBuffer: { spiritGrass: 0, redIron: 0, sale: 0 },
+    junk: [],
     inventory: { qiPill: 1, spiritGrass: 3 },
     log: [{ year: 1, key: 'log.founded' }],
     expedition: null,
@@ -131,7 +146,8 @@ export function recruit(g: GameState, id: string, useToken: boolean) {
     if (g.stones < recruitFee(c)) return false
     g.stones -= recruitFee(c)
   }
-  const d = makeDisciple({ ...c, id: `d${g.nextId++}`, rank: 'outer', parentId: masterOf(g).id })
+  // Kiêu Ngạo không chịu làm ngoại môn
+  const d = makeDisciple({ ...c, id: `d${g.nextId++}`, rank: c.traits[1] === 'proud' ? 'inner' : 'outer', parentId: masterOf(g).id })
   g.disciples.push(d)
   g.candidates = g.candidates.filter((x) => x.id !== id)
   addLog(g, { key: 'log.recruit2', who: named(d) })
@@ -152,12 +168,57 @@ export { refreshCandidates }
 
 export function setTraining(g: GameState, id: string, value: boolean) {
   const d = find(g, id)
-  if (d) d.training = value
+  if (!d) return
+  d.training = value
+  if (value) d.workAssignment = null
 }
 export function setRank(g: GameState, id: string, rank: Rank) {
   const d = find(g, id)
   if (!d || d.isMaster || rank === 'master' || (rank === 'elder' && d.realm < 1)) return
+  if (rank === 'outer' && hasTrait(d, 'proud')) return
   d.rank = rank
+  if (rank !== 'outer') d.workAssignment = null
+  const order: Rank[] = ['outer', 'inner', 'core', 'elder', 'master']
+  if (order.indexOf(rank) > order.indexOf(d.topRank)) d.topRank = rank
+}
+
+/* ───────── Phân việc ───────── */
+
+export const canWork = (d: Disciple) => !d.fallen && d.rank === 'outer' && !hasTrait(d, 'proud')
+
+export function assignJob(g: GameState, id: string, job: Job | null) {
+  const d = find(g, id)
+  if (!d) return false
+  if (job) {
+    if (!canWork(d) || (d.workAssignment !== job && workers(g, job).length >= jobSlots(g, job))) return false
+    d.training = false
+  }
+  d.workAssignment = job
+  return true
+}
+
+/** Độ hợp của một người với một ô việc, theo Mệnh Cách */
+export function jobScore(d: Disciple, job: Job) {
+  if (job === 'shop') return hasTrait(d, 'merchant') ? 3 : 1
+  const preferred = job === 'farm' ? (hasTrait(d, 'pillSage') ? 2 : 0) : hasTrait(d, 'honest') ? 0.5 : 0
+  return workMultiplier(d, job) + preferred
+}
+
+/** Phái Việc Nhanh: xếp tham lam cặp (người, ô) hợp nhất trước */
+export function quickAssign(g: GameState) {
+  const jobs: Job[] = ['farm', 'mine', 'shop']
+  let count = 0
+  for (;;) {
+    let best: { d: Disciple; job: Job; score: number } | null = null
+    for (const d of living(g).filter((x) => canWork(x) && !x.workAssignment && !x.training))
+      for (const job of jobs) {
+        const score = jobScore(d, job)
+        if (workers(g, job).length < jobSlots(g, job) && (!best || score > best.score)) best = { d, job, score }
+      }
+    if (!best) return count
+    assignJob(g, best.d.id, best.job)
+    count++
+  }
 }
 export function expel(g: GameState, id: string) {
   const d = find(g, id)
@@ -167,11 +228,6 @@ export function expel(g: GameState, id: string) {
   detach(g, d)
 }
 
-export function generationOf(g: GameState, d: Disciple): number {
-  let depth = 1
-  for (let p = d.parentId; p && depth < 10; depth++) p = g.disciples.find((x) => x.id === p)?.parentId ?? null
-  return depth
-}
 const depthBelow = (g: GameState, id: string): number => 1 + Math.max(0, ...g.disciples.filter((x) => x.parentId === id).map((x) => depthBelow(g, x.id)))
 const isAncestor = (g: GameState, id: string, of: Disciple) => {
   for (let p = of.parentId, i = 0; p && i < 10; i++) {
@@ -183,6 +239,36 @@ const isAncestor = (g: GameState, id: string, of: Disciple) => {
 /** Ai có thể bái người này làm sư: cây tối đa 3 đời, không vòng lặp */
 export const pupilsFor = (g: GameState, teacher: Disciple) =>
   living(g).filter((d) => !d.isMaster && d.id !== teacher.id && d.parentId !== teacher.id && !isAncestor(g, d.id, teacher) && generationOf(g, teacher) + depthBelow(g, d.id) <= 3)
+
+/** Mệnh tốt sư phụ có thể truyền cho đệ tử này */
+export function inheritable(g: GameState, pupil: Disciple) {
+  const teacher = g.disciples.find((d) => d.id === pupil.parentId && !d.fallen)
+  if (!teacher || pupil.isMaster || pupil.inherited) return null
+  const trait = teacher.traits[0]
+  return hasTrait(pupil, trait) ? null : { teacher, trait }
+}
+export const canPayInherit = (g: GameState) => g.stones >= INHERIT_COST && (g.inventory.spiritGrass ?? 0) >= INHERIT_GRASS
+
+export function inherit(g: GameState, pupilId: string) {
+  const pupil = find(g, pupilId)
+  const offer = pupil && inheritable(g, pupil)
+  if (!pupil || !offer || !canPayInherit(g)) return false
+  g.stones -= INHERIT_COST
+  takeItem(g, 'spiritGrass', INHERIT_GRASS)
+  pupil.inherited = { trait: offer.trait, from: named(offer.teacher) }
+  if (offer.trait === 'longevity') pupil.lifespan = Math.round(pupil.lifespan * (1 + FX.longevity))
+  addLog(g, { key: 'log.inherit', who: named(pupil) })
+  return true
+}
+
+/* ───────── Hương Hỏa Đài ───────── */
+
+export function toggleShrine(g: GameState, id: string) {
+  if (g.shrineSlotIds.includes(id)) g.shrineSlotIds = g.shrineSlotIds.filter((x) => x !== id)
+  else if (g.shrineSlotIds.length < SHRINE_SLOTS && g.ancestors.some((a) => a.id === id)) g.shrineSlotIds.push(id)
+  else return false
+  return true
+}
 
 export function assignPupil(g: GameState, teacherId: string, pupilId: string) {
   const teacher = find(g, teacherId)
@@ -222,13 +308,17 @@ export function unequip(g: GameState, discipleId: string, slot: 'weapon' | 'armo
   d[slot] = null
 }
 
-export const pillBoost = (g: GameState) => (hasRelic(g, 'cauldron') ? 1.15 : 1) * (1 + g.alchemyLevel * 0.05)
+export const pillBoost = (g: GameState, d?: Disciple) =>
+  (hasRelic(g, 'cauldron') ? 1.15 : 1) *
+  (1 + g.alchemyLevel * 0.05) *
+  (d && hasTrait(d, 'pillSage') ? 1 + FX.pillSage : 1) *
+  (d && hasTrait(d, 'heavyHand') ? 1 - FX.heavyPill : 1)
 
 export function usePillOn(g: GameState, discipleId: string, itemId: string) {
   const d = find(g, discipleId)
   if (!d || (itemId !== 'qiPill' && itemId !== 'longevityPill') || !takeItem(g, itemId)) return false
-  if (itemId === 'qiPill') addCultivation(g, d, 100 * pillBoost(g))
-  else d.lifespan += Math.round(10 * pillBoost(g))
+  if (itemId === 'qiPill') addCultivation(g, d, 100 * pillBoost(g, d))
+  else d.lifespan += Math.round(10 * pillBoost(g, d))
   addLog(g, { key: 'log.pill', who: named(d), item: itemId })
   return true
 }
@@ -256,7 +346,8 @@ export const boltCount = (realm: number) => Math.min(5, 3 + realm)
 export const pillChance = (g: GameState) => (hasRelic(g, 'cauldron') ? 0.23 : 0.2) + Math.min(0.02, g.alchemyLevel * 0.005)
 
 export function tribulationChance(g: GameState, d: Disciple, usePill: boolean) {
-  return Math.min(0.92, ROOT_CHANCE[d.root] + g.libraryLevel * 0.02 + (usePill ? pillChance(g) : 0))
+  const fate = (hasTrait(d, 'ironHeart') ? FX.ironTrial : 0) - (hasTrait(d, 'restless') ? FX.restless : 0)
+  return Math.min(0.92, ROOT_CHANCE[d.root] + g.libraryLevel * 0.02 + fate + auras(g).trial + (usePill ? pillChance(g) : 0))
 }
 /** Nguy cơ vẫn lạc khi thất bại: chỉ từ lôi kiếp Kim Đan trở lên */
 export function deathRisk(d: Disciple, usePill: boolean, useTalisman: boolean) {
@@ -269,7 +360,7 @@ export type TrialResult = 'win' | 'lose' | 'dead'
 
 export function attemptTribulation(g: GameState, id: string, usePill: boolean, useTalisman: boolean, roll = Math.random(), fate = Math.random()): TrialResult | null {
   const d = find(g, id)
-  if (!d || !isReadyForTribulation(g, d)) return null
+  if (!d || !isCultivator(d) || !isReadyForTribulation(g, d)) return null
   const pill = usePill && takeItem(g, 'foundationPill')
   const talisman = useTalisman && takeItem(g, 'heartTalisman')
   if (roll < tribulationChance(g, d, pill)) {
@@ -277,7 +368,8 @@ export function attemptTribulation(g: GameState, id: string, usePill: boolean, u
     d.layer = 1
     d.cultivation = 0
     d.hp = 100
-    d.lifespan = Math.max(d.lifespan, LIFESPAN[d.realm] + Math.floor(Math.random() * 11) - 5)
+    d.trials += 1
+    d.lifespan = Math.max(d.lifespan, Math.round((LIFESPAN[d.realm] + Math.floor(Math.random() * 11) - 5) * lifespanFactor(d)))
     addLog(g, { key: 'log.tribWin', who: named(d) })
     return 'win'
   }
@@ -326,3 +418,8 @@ export function goEndless(g: GameState) {
   g.endless = true
 }
 export const legacyEarned = (g: GameState) => 1 + (9 - g.grade) + Math.max(highestRealm(g), masterOf(g).realm) * 2
+
+/** Đánh dấu đồ cho Thương Lầu tự bán dần */
+export function toggleJunk(g: GameState, id: string) {
+  g.junk = g.junk.includes(id) ? g.junk.filter((x) => x !== id) : [...g.junk, id]
+}

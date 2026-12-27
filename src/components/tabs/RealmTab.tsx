@@ -4,7 +4,7 @@ import { REALM_KEYS, ZONES, type Zone } from '../../data/realms'
 import { discipleName, useStore } from '../../store'
 import { discipleAvatar } from '../../systems/avatar'
 import { cultivationFactor, MIN_HP_TO_GO, startExpedition, stoneFactor, teamSlots, zoneUnlocked } from '../../systems/expedition'
-import { combatPower, living, masterOf } from '../../systems/tick'
+import { combatPower, isCultivator, living, masterOf } from '../../systems/tick'
 import type { Disciple } from '../../types/game'
 import InkButton from '../common/InkButton'
 import InkFrame from '../common/InkFrame'
@@ -18,7 +18,7 @@ export default function RealmTab() {
   const slots = teamSlots(g)
   const master = masterOf(g)
   const tutorial = !g.ftue.completed && g.ftue.step === 3
-  const fit = (d: Disciple) => d.hp >= MIN_HP_TO_GO || tutorial
+  const fit = (d: Disciple) => isCultivator(d) && (d.hp >= MIN_HP_TO_GO || tutorial)
   const [picked, setPicked] = useState<string[] | null>(null)
   // Chuyến đang dở (kể cả sau khi tải lại) phải giữ hộp thoại tới khi người chơi đóng bảng thu hoạch
   const [open, setOpen] = useState(() => g.expedition !== null)
@@ -70,7 +70,7 @@ export default function RealmTab() {
         <div className="flex flex-wrap gap-1">
           {living(g).map((d) => (
             <button key={d.id} type="button" aria-pressed={ids.includes(d.id)} disabled={!fit(d)} onClick={() => toggle(d.id)} data-testid={`team-${d.id}`} className={`min-h-9 rounded-md border px-2 text-left text-xs disabled:opacity-45 ${ids.includes(d.id) ? 'border-jade bg-jade text-paper' : 'border-gold/60'}`}>
-              {discipleName(t, d)} <span className="tabular-nums opacity-80">· {t(REALM_KEYS[d.realm])} · {Math.floor(d.hp)}%</span>
+              {discipleName(t, d)} <span className="tabular-nums opacity-80">· {isCultivator(d) ? `${t(REALM_KEYS[d.realm])} · ${Math.floor(d.hp)}%` : t('rank.outer')}</span>
             </button>
           ))}
         </div>
