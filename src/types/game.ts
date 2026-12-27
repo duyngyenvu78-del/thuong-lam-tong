@@ -6,8 +6,15 @@ export type TabId = 'sect' | 'lineage' | 'realm' | 'inventory'
 export type Element = 'metal' | 'wood' | 'water' | 'fire' | 'earth'
 export type RelicId = 'sword' | 'cauldron' | 'compass'
 export type ItemCategory = 'technique' | 'equipment' | 'pill' | 'material'
+export type Slot = 'weapon' | 'armor' | 'technique'
 export type TextSize = 'medium' | 'large'
 export type Speed = 0 | 1 | 2
+export type Root = 'five' | 'four' | 'triple' | 'dual' | 'heaven'
+export type Rank = 'master' | 'elder' | 'inner' | 'outer'
+export type Gender = 'm' | 'f'
+export type BuildingId = 'array' | 'alchemy' | 'library'
+export type Ending = 'victory' | 'crisis' | 'fallen' | 'extinct'
+export type NodeType = 'beast' | 'fortune' | 'trap' | 'spring' | 'boss'
 
 export interface Settings {
   locale: Locale
@@ -21,13 +28,19 @@ export interface Settings {
   textSize: TextSize
 }
 
-export interface Disciple {
-  id: string
-  /** Tên do người chơi đặt; nếu trống thì dịch theo nameKey */
+/** Ba cách đặt tên: tự nhập, khóa dịch (khai tông), hoặc họ + tên sinh ngẫu nhiên */
+export interface Named {
   name?: string
   nameKey?: string
+  nameParts?: [number, number]
+  gender: Gender
+}
+
+export interface Disciple extends Named {
+  id: string
   isMaster: boolean
-  root: 'five' | 'triple' | 'dual'
+  rank: Rank
+  root: Root
   element: Element
   age: number
   lifespan: number
@@ -36,15 +49,51 @@ export interface Disciple {
   cultivation: number
   training: boolean
   weapon: string | null
+  armor: string | null
+  technique: string | null
   portrait: number
+  /** Sư phụ trên cây sư đồ */
+  parentId: string | null
+  /** Thể trạng 0–100 */
+  hp: number
+  /** Chưởng môn đã tọa hóa, chờ chọn người kế vị */
+  fallen: boolean
+}
+
+export interface Candidate extends Named {
+  id: string
+  root: Root
+  element: Element
+  age: number
+  lifespan: number
+  portrait: number
+}
+
+export interface Tombstone extends Named {
+  year: number
+  cause: 'age' | 'tribulation'
+  realm: number
 }
 
 export interface LogEntry {
   year: number
   key: string
-  who?: string
+  who?: Named
   item?: string
   n?: number
+}
+
+export interface Expedition {
+  zone: string
+  team: string[]
+  /** Tầng đang đứng, 0–5; mỗi tầng có 1 hoặc 2 nút */
+  step: number
+  map: NodeType[][]
+  hp: number
+  maxHp: number
+  tutorial: boolean
+  stones: number
+  items: string[]
 }
 
 export type FtueStepId = 1 | 2 | 3 | 4 | 5 | 6
@@ -69,19 +118,29 @@ export interface FtueStep {
 }
 
 export interface GameState {
-  version: 1
+  version: 2
   sectName: string
   grade: number
   relic: RelicId
+  heirloom: RelicId | null
+  legacy: number
   stones: number
   arrayLevel: number
+  alchemyLevel: number
+  libraryLevel: number
   recruitTokens: number
   days: number
   speed: Speed
   disciples: Disciple[]
+  candidates: Candidate[]
+  refreshAt: number
+  nextId: number
+  deceased: Tombstone[]
   inventory: Record<string, number>
   log: LogEntry[]
-  exploreReadyAt: number
+  expedition: Expedition | null
+  ending: Ending | null
+  endless: boolean
   isFirstTutorialRun: boolean
   claimed: { loot: boolean; gift: boolean }
   ftue: FtueState

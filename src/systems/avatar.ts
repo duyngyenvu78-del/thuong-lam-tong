@@ -11,9 +11,9 @@ function svg(body: string, wash: string) {
   return `data:image/svg+xml;utf8,${encodeURIComponent(s)}`
 }
 
-export function discipleAvatar(seed: number) {
+export function discipleAvatar(seed: number, gender: 'm' | 'f') {
   const wash = WASHES[seed % WASHES.length]
-  const female = seed % 3 === 0
+  const female = gender === 'f'
   const hair = female
     ? `<path d="M29 46C26 22 40 17 48 17s22 5 19 29c2 12 3 20 7 25-8 0-12-5-12-12M29 46c-2 12-3 20-7 25 8 0 12-5 12-12" fill="${INK}" fill-opacity=".85"/>
 <circle cx="62" cy="19" r="6" fill="${INK}"/><path d="M54 15l18 6" stroke="#9E3B33"/>`

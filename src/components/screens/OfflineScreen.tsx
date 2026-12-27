@@ -1,6 +1,6 @@
 import { HeartPulse } from 'lucide-react'
 import { useState } from 'react'
-import { showRewardedAd } from '../../services/ads'
+import { ads } from '../../services/ads'
 import { formatNumber, useStore } from '../../store'
 import { playSfx } from '../../systems/audio'
 import { applyOffline } from '../../systems/tick'
@@ -9,7 +9,7 @@ import Modal from '../common/Modal'
 import Scenery from './Scenery'
 
 export default function OfflineScreen({ onClaimed }: { onClaimed: () => void }) {
-  const { t, game, update, toast } = useStore()
+  const { t, game, update, confirm } = useStore()
   const [now] = useState(Date.now)
   const [reward] = useState(() => applyOffline(structuredClone(game!), 1, now))
   const [busy, setBusy] = useState(false)
@@ -23,11 +23,8 @@ export default function OfflineScreen({ onClaimed }: { onClaimed: () => void }) 
   }
   const doubled = async () => {
     setBusy(true)
-    if (await showRewardedAd()) claim(2)
-    else {
-      setBusy(false)
-      toast(t('offline.adFail'))
-    }
+    if (await ads.showRewarded('offline-double', () => confirm({ title: t('ads.title'), body: t('ads.body') }))) claim(2)
+    else setBusy(false)
   }
 
   return (
@@ -46,11 +43,13 @@ export default function OfflineScreen({ onClaimed }: { onClaimed: () => void }) 
         <p className="mb-2 flex items-center justify-center gap-2 text-center text-sm font-bold text-cinnabar">
           <HeartPulse className="size-4 shrink-0" /> {t('offline.lifespan')}
         </p>
-        <p className="mb-3 text-center text-xs text-smoke">{t('offline.cap')}</p>
+        <p className="mb-3 text-center text-xs text-smoke">{t('offline.capV2')}</p>
         <div className="grid gap-2">
-          <InkButton variant="primary" disabled={busy} onClick={doubled} data-testid="claim-double">
-            {t(busy ? 'offline.adLoading' : 'offline.double')}
-          </InkButton>
+          {ads.isAvailable('offline-double') && (
+            <InkButton variant="primary" disabled={busy} onClick={doubled} data-testid="claim-double">
+              {t(busy ? 'offline.adLoading' : 'offline.double')}
+            </InkButton>
+          )}
           <InkButton disabled={busy} onClick={() => claim(1)} data-testid="claim">{t('offline.claim')}</InkButton>
         </div>
       </Modal>

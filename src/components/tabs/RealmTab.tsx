@@ -1,78 +1,119 @@
 import { Lock } from 'lucide-react'
 import { useState } from 'react'
-import { REALM_KEYS, ZONES } from '../../data/realms'
-import { useStore } from '../../store'
-import { playSfx } from '../../systems/audio'
-import { explore, overRealmFactor, winChance, type ExploreResult } from '../../systems/engine'
+import { REALM_KEYS, ZONES, type Zone } from '../../data/realms'
+import { discipleName, useStore } from '../../store'
+import { discipleAvatar } from '../../systems/avatar'
+import { cultivationFactor, MIN_HP_TO_GO, startExpedition, stoneFactor, teamSlots, zoneUnlocked } from '../../systems/expedition'
+import { combatPower, living, masterOf } from '../../systems/tick'
+import type { Disciple } from '../../types/game'
 import InkButton from '../common/InkButton'
 import InkFrame from '../common/InkFrame'
-import Modal from '../common/Modal'
+import ExpeditionModal from '../realm/ExpeditionModal'
+
+const SLOT_UNLOCK = [2, 3, 4, 5]
 
 export default function RealmTab() {
-  const { t, game, update, emit } = useStore()
+  const { t, game, update, emit, toast } = useStore()
   const g = game!
-  const [result, setResult] = useState<ExploreResult | null>(null)
-  const master = g.disciples.find((d) => d.isMaster)!
+  const slots = teamSlots(g)
+  const master = masterOf(g)
   const tutorial = !g.ftue.completed && g.ftue.step === 3
-  const wait = tutorial ? 0 : Math.ceil((g.exploreReadyAt - Date.now()) / 1000)
+  const fit = (d: Disciple) => d.hp >= MIN_HP_TO_GO || tutorial
+  const [picked, setPicked] = useState<string[] | null>(null)
+  // Chuyến đang dở (kể cả sau khi tải lại) phải giữ hộp thoại tới khi người chơi đóng bảng thu hoạch
+  const [open, setOpen] = useState(() => g.expedition !== null)
+  // Mặc định: Chưởng môn rồi tới người khỏe, lấp đầy số ô đang mở
+  const auto = [...living(g)].sort((a, b) => Number(b.isMaster) - Number(a.isMaster) || b.realm - a.realm || b.layer - a.layer).filter(fit)
+  const team = (picked ? living(g).filter((d) => picked.includes(d.id) && fit(d)) : auto).slice(0, slots)
+  const ids = team.map((d) => d.id)
 
-  const run = (zone: string) => {
-    const out = update((state) => explore(state, zone, tutorial))!
-    playSfx(out.win ? 'bell' : 'thunder')
-    setResult(out)
+  const toggle = (id: string) => {
+    if (ids.includes(id)) setPicked(ids.filter((x) => x !== id))
+    else if (ids.length < slots) setPicked([...ids, id])
+    else toast(t('zone.teamFull', { n: slots }))
+  }
+
+  const run = (zone: Zone) => {
+    if (!update((state) => startExpedition(state, zone.id, ids, tutorial))) return toast(t(team.length ? 'common.notEnough' : 'zone.noTeam'))
+    setOpen(true)
+  }
+
+  const badge = (z: Zone) => {
+    const diff = Math.max(0, ...team.map((d) => d.realm - z.realm))
+    if (!diff) return null
+    return (
+      <p className="mb-1 rounded border border-cinnabar bg-cinnabar/10 px-2 py-1 text-xs font-bold tabular-nums text-cinnabar" data-testid={`penalty-${z.id}`}>
+        {t('zone.penalty', { a: stoneFactor(diff).toFixed(2), b: cultivationFactor(diff).toFixed(2) })}
+      </p>
+    )
   }
 
   return (
-    <div className="grid h-full content-start gap-3 overflow-y-auto p-3">
-      <p className="rounded-md border border-gold/50 bg-paper-2 p-2 text-xs">{t('zone.rule')}</p>
-      {ZONES.map((z) => (
-        <InkFrame key={z.id} className={z.locked ? 'opacity-60' : ''}>
-          <p className="flex items-center gap-2 font-serif font-bold">
-            {z.locked && <Lock className="size-4" />}
-            {t(`zone.${z.id}.name`)}
-          </p>
-          <p className="text-xs text-smoke">{t(`zone.${z.id}.desc`)}</p>
-          {z.locked ? (
-            <p className="mt-1 text-xs text-cinnabar">{t('zone.locked')}</p>
-          ) : (
-            <>
-              <p className="my-1 text-xs tabular-nums">
-                {t('zone.info', { realm: t(REALM_KEYS[z.realm]), n: Math.round(winChance(g, z.realm) * 100), lt: z.reward })}
-              </p>
-              {overRealmFactor(master.realm, z.realm) < 1 && <p className="mb-1 text-xs font-bold text-cinnabar">{t('zone.reduced')}</p>}
-              <InkButton variant="primary" className="w-full" disabled={wait > 0} onClick={() => run(z.id)} data-ftue-target={`explore-${z.id}`} data-testid={`explore-${z.id}`}>
-                {wait > 0 ? t('zone.resting', { n: wait }) : t('zone.send')}
-              </InkButton>
-            </>
-          )}
-        </InkFrame>
-      ))}
-      {result && (
-        <Modal
-          title={t(result.win ? 'zone.win' : 'zone.lose')}
+    <div className="grid h-full grid-cols-1 content-start gap-3 overflow-y-auto p-3 pb-6">
+      <p className="rounded-md border border-gold/50 bg-paper-2 p-2 text-xs">{t('zone.ruleV2')}</p>
+      <InkFrame>
+        <p className="mb-1 flex justify-between gap-2 text-sm">
+          <b className="font-serif">{t('zone.team')}</b>
+          <span className="tabular-nums text-smoke">{team.length}/{slots}</span>
+        </p>
+        <div className="mb-2 grid grid-cols-6 gap-1">
+          {Array.from({ length: 6 }, (_, i) => {
+            const d = team[i]
+            return (
+              <div key={i} className={`grid aspect-square place-items-center overflow-hidden rounded-md border ${i < slots ? 'border-gold-2' : 'border-dashed border-smoke/50 bg-paper-2'}`} title={i >= slots ? t('zone.slotLocked', { realm: t(REALM_KEYS[SLOT_UNLOCK[i - 2]]) }) : undefined}>
+                {d ? <img src={discipleAvatar(d.portrait, d.gender)} alt={discipleName(t, d)} className="size-full" /> : i >= slots && <Lock className="size-4 text-smoke" />}
+              </div>
+            )
+          })}
+        </div>
+        {slots < 6 && <p className="mb-2 text-xs text-smoke">{t('zone.nextSlot', { realm: t(REALM_KEYS[SLOT_UNLOCK[slots - 2]]) })}</p>}
+        <div className="flex flex-wrap gap-1">
+          {living(g).map((d) => (
+            <button key={d.id} type="button" aria-pressed={ids.includes(d.id)} disabled={!fit(d)} onClick={() => toggle(d.id)} data-testid={`team-${d.id}`} className={`min-h-9 rounded-md border px-2 text-left text-xs disabled:opacity-45 ${ids.includes(d.id) ? 'border-jade bg-jade text-paper' : 'border-gold/60'}`}>
+              {discipleName(t, d)} <span className="tabular-nums opacity-80">· {t(REALM_KEYS[d.realm])} · {Math.floor(d.hp)}%</span>
+            </button>
+          ))}
+        </div>
+        {!g.disciples.some((d) => d.id === master.id && ids.includes(d.id)) && <p className="mt-1 text-xs text-smoke">{t('zone.noMaster')}</p>}
+      </InkFrame>
+      {ZONES.map((z) => {
+        const unlocked = zoneUnlocked(g, z)
+        return (
+          <InkFrame key={z.id} className={unlocked ? '' : 'opacity-60'} data-testid={`zone-${z.id}`}>
+            <p className="flex items-center gap-2 font-serif font-bold">
+              {!unlocked && <Lock className="size-4 shrink-0" />}
+              {t(`zone.${z.id}.name`)}
+            </p>
+            <p className="text-xs text-smoke">{t(`zone.${z.id}.desc`)}</p>
+            <p className="my-1 text-xs tabular-nums">{t('zone.infoV2', { realm: t(REALM_KEYS[z.realm]), fee: z.fee, lt: z.reward })}</p>
+            {unlocked ? (
+              <>
+                {badge(z)}
+                <p className="mb-1 text-xs tabular-nums text-smoke">{t('zone.power', { n: team.reduce((s, d) => s + combatPower(g, d), 0) })}</p>
+                <InkButton
+                  variant="primary"
+                  className="w-full"
+                  disabled={!team.length || (!tutorial && g.stones < z.fee) || !!g.expedition}
+                  onClick={() => run(z)}
+                  data-ftue-target={`explore-${z.id}`}
+                  data-testid={`explore-${z.id}`}
+                >
+                  {tutorial ? t('zone.send') : t('zone.go', { fee: z.fee })}
+                </InkButton>
+              </>
+            ) : (
+              <p className="text-xs text-cinnabar">{t('zone.lockedBy', { realm: t(REALM_KEYS[z.realm]) })}</p>
+            )}
+          </InkFrame>
+        )
+      })}
+      {open && (
+        <ExpeditionModal
           onClose={() => {
-            setResult(null)
+            setOpen(false)
             emit('explore:done')
           }}
-        >
-          <ul className="mb-3 grid gap-1 text-sm" data-testid="loot">
-            <li className="tabular-nums">+{result.stones} {t('common.stones')}</li>
-            {result.items.map((id) => (
-              <li key={id} className="font-medium text-jade">+1 {t(`item.${id}.name`)}</li>
-            ))}
-            {result.reduced && <li className="text-cinnabar">{t('zone.reduced')}</li>}
-          </ul>
-          <InkButton
-            className="w-full"
-            data-testid="loot-close"
-            onClick={() => {
-              setResult(null)
-              emit('explore:done')
-            }}
-          >
-            {t('common.continue')}
-          </InkButton>
-        </Modal>
+        />
       )}
     </div>
   )

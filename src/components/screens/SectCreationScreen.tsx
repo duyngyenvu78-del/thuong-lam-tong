@@ -4,6 +4,7 @@ import { RELICS } from '../../data/story'
 import { useStore } from '../../store'
 import { playSfx } from '../../systems/audio'
 import { createNewGame } from '../../systems/engine'
+import { loadLegacy } from '../../systems/save'
 import type { RelicId } from '../../types/game'
 import InkButton from '../common/InkButton'
 import InkFrame from '../common/InkFrame'
@@ -24,10 +25,7 @@ export default function SectCreationScreen({ onCreated }: { onCreated: () => voi
 
   const enter = () => {
     const custom = (v: string | null, fallback: string) => (v && v.trim() !== fallback ? v.trim() : '')
-    const game = createNewGame(custom(sect, fields[0].fallback), '', relic)
-    const name = custom(master, fields[1].fallback)
-    if (name) game.disciples[0].name = name
-    else delete game.disciples[0].name
+    const game = createNewGame(custom(sect, fields[0].fallback), custom(master, fields[1].fallback), relic, loadLegacy())
     replaceGame(game)
     playSfx('bell')
     onCreated()

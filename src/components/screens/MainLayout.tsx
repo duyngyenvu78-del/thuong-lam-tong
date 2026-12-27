@@ -1,10 +1,12 @@
 import { Backpack, Gem, Landmark, Mountain, Pause, ScrollText, Settings as Gear, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { DEADLINE_YEARS, OFFLINE_THRESHOLD_MS } from '../../data/config'
+import { DEADLINE_YEAR, OFFLINE_THRESHOLD_MS } from '../../data/config'
 import { discipleName, formatNumber, useStore } from '../../store'
-import { calendar, economy, isReadyForTribulation, tick } from '../../systems/tick'
+import { calendar, economy, isBlocked, isFading, isReadyForTribulation, living, tick } from '../../systems/tick'
 import type { Speed, TabId } from '../../types/game'
-import Modal, { useModalOpen } from '../common/Modal'
+import DebugPanel from '../common/DebugPanel'
+import EventModals from '../common/EventModals'
+import Modal, { useBlockingModal } from '../common/Modal'
 import SpotlightOverlay from '../common/SpotlightOverlay'
 import InventoryTab from '../tabs/InventoryTab'
 import LineageTab from '../tabs/LineageTab'
@@ -18,10 +20,18 @@ const TABS = [
   { id: 'inventory', icon: Backpack },
 ] as const
 
-export default function MainLayout({ onSettings, onAway, paused }: { onSettings: () => void; onAway: () => void; paused: boolean }) {
+interface Props {
+  onSettings: () => void
+  onAway: () => void
+  onRestart: () => void
+  paused: boolean
+}
+
+export default function MainLayout({ onSettings, onAway, onRestart, paused }: Props) {
   const { t, game, update, emit, settings, toast } = useStore()
   const g = game!
   const [tab, setTab] = useState<TabId>('sect')
+  const [focus, setFocus] = useState<string>()
   const [journal, setJournal] = useState(false)
   const [money, setMoney] = useState(false)
   const pausedRef = useRef(paused)
@@ -44,7 +54,7 @@ export default function MainLayout({ onSettings, onAway, paused }: { onSettings:
           away = true
           return
         }
-        if (!pausedRef.current && state.speed) tick(state, Math.min(2, Math.max(0, gap / 1000)) * state.speed)
+        if (!pausedRef.current && state.speed && !isBlocked(state)) tick(state, Math.min(2, Math.max(0, gap / 1000)) * state.speed)
         state.lastSavedAt = now
       })
       if (away) onAway()
@@ -57,26 +67,34 @@ export default function MainLayout({ onSettings, onAway, paused }: { onSettings:
     }
   }, [update, onAway])
 
+  // Tự tạm dừng: áp dụng cho cả Chưởng môn lẫn đệ tử
   useEffect(() => {
     if (!settings.autoPause || teaching) return
-    for (const d of g.disciples) {
-      const reason = d.isMaster && isReadyForTribulation(d) ? 'alert.tribulation' : d.lifespan - d.age < 15 ? 'alert.lifespan' : null
-      if (!reason || alerted.current.has(`${reason}:${d.id}`)) continue
-      alerted.current.add(`${reason}:${d.id}`)
-      update((state) => {
-        state.speed = 0
-      })
-      toast(t(reason, { name: discipleName(t, d) }))
+    let message = ''
+    for (const d of living(g)) {
+      const reasons = [isReadyForTribulation(g, d) && 'alert.tribulation', isFading(d) && 'alert.lifespan']
+      for (const reason of reasons) {
+        const key = `${reason}:${d.id}:${d.realm}`
+        if (!reason || alerted.current.has(key)) continue
+        alerted.current.add(key)
+        message = t(reason, { name: discipleName(t, d) })
+      }
     }
-  }, [g.disciples, settings.autoPause, teaching, t, toast, update])
+    if (!message) return
+    update((state) => {
+      state.speed = 0
+    })
+    toast(message)
+  }, [g, settings.autoPause, teaching, t, toast, update])
 
   const cycleSpeed = () =>
     update((state) => {
       state.speed = ((state.speed + 1) % 3) as Speed
     })
 
-  const go = (next: TabId) => {
+  const go = (next: TabId, discipleId?: string) => {
     setTab(next)
+    setFocus(discipleId)
     setMoney(false)
     emit(`tab:${next}`)
   }
@@ -85,7 +103,7 @@ export default function MainLayout({ onSettings, onAway, paused }: { onSettings:
   const nameSize = [...sectName].length > 13 ? 'text-xs' : 'text-sm'
 
   return (
-    <div className="paper flex h-full flex-col" data-testid="main">
+    <div className="paper relative flex h-full flex-col" data-testid="main">
       <header className="relative z-10 border-b-2 border-gold-2 bg-jade px-2 pt-safe text-paper">
         <div className="flex items-center gap-1.5 py-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -96,7 +114,7 @@ export default function MainLayout({ onSettings, onAway, paused }: { onSettings:
             <Gem className="size-4 shrink-0 text-gold" />
             <span className="text-left text-xs leading-tight tabular-nums">
               <b className="block">{formatNumber(g.stones)}</b>
-              <span className="block text-[0.625rem] text-gold">{net >= 0 ? '+' : ''}{net.toFixed(1)}/s</span>
+              <span className="block text-[0.625rem] text-gold">{net >= -0.05 ? '+' : ''}{(Math.round(net * 10) / 10 + 0).toFixed(1)}/s</span>
             </span>
           </button>
           <button type="button" className={`${square} text-xs font-bold tabular-nums`} onClick={cycleSpeed} aria-label={t('hud.speed')} data-testid="speed">
@@ -108,7 +126,9 @@ export default function MainLayout({ onSettings, onAway, paused }: { onSettings:
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-gold/30 py-1 text-xs tabular-nums">
           <span className="whitespace-nowrap" data-testid="date">{t('hud.date', { y: date.year, m: date.month, d: date.day })}</span>
-          <span className="text-center text-gold" data-testid="deadline">{t('hud.deadline', { n: Math.max(0, DEADLINE_YEARS + 1 - date.year) })}</span>
+          <span className="text-center text-gold" data-testid="deadline">
+            {g.endless ? t('hud.endless') : t('hud.deadline', { n: Math.max(0, DEADLINE_YEAR - date.year) })}
+          </span>
           <button type="button" className="grid size-8 shrink-0 place-items-center rounded border border-gold/50" onClick={() => setJournal(true)} aria-label={t('hud.journal')} data-testid="journal">
             <ScrollText className="size-4" />
           </button>
@@ -127,9 +147,9 @@ export default function MainLayout({ onSettings, onAway, paused }: { onSettings:
       </header>
       <main className="min-h-0 flex-1">
         {tab === 'sect' && <SectTab go={go} />}
-        {tab === 'lineage' && <LineageTab />}
+        {tab === 'lineage' && <LineageTab go={go} />}
         {tab === 'realm' && <RealmTab />}
-        {tab === 'inventory' && <InventoryTab />}
+        {tab === 'inventory' && <InventoryTab focusId={focus} />}
       </main>
       <nav className="grid grid-cols-4 border-t-2 border-gold-2 bg-jade pb-safe text-paper">
         {TABS.map(({ id, icon: Icon }) => (
@@ -148,23 +168,35 @@ export default function MainLayout({ onSettings, onAway, paused }: { onSettings:
       </nav>
       {journal && (
         <Modal title={t('hud.journal')} sheet onClose={() => setJournal(false)}>
+          {g.deceased.length > 0 && (
+            <section className="mb-3 rounded-md border border-gold/60 bg-paper-2 p-2" data-testid="memorial">
+              <h3 className="mb-1 text-sm font-bold text-cinnabar">{t('memorial.title')}</h3>
+              <ul className="grid gap-0.5 text-xs">
+                {g.deceased.map((d, i) => (
+                  <li key={i}>{t(`memorial.${d.cause}`, { name: discipleName(t, d), y: d.year })}</li>
+                ))}
+              </ul>
+            </section>
+          )}
           <ul className="grid gap-2 text-sm">
             {g.log.map((e, i) => (
               <li key={i} className="border-b border-gold/30 pb-1">
                 <b className="mr-2 text-jade tabular-nums">{t('hud.year', { y: e.year })}</b>
-                {t(e.key, { who: discipleName(t, g.disciples.find((d) => d.id === e.who)), item: e.item ? t(`item.${e.item}.name`) : '', n: e.n ?? 0 })}
+                {t(e.key, { who: e.who ? discipleName(t, e.who) : '', item: e.item ? t(`item.${e.item}.name`) : '', n: e.n ?? 0 })}
               </li>
             ))}
           </ul>
         </Modal>
       )}
+      <EventModals onRestart={onRestart} />
+      {import.meta.env.DEV && <DebugPanel onAway={onAway} />}
       {teaching && <SpotlightGate />}
     </div>
   )
 }
 
-/** Ẩn spotlight khi có hộp thoại khác đang mở */
+/** Ẩn spotlight khi có hộp thoại chặn đang mở */
 function SpotlightGate() {
-  const open = useModalOpen()
-  return open ? null : <SpotlightOverlay />
+  const blocked = useBlockingModal()
+  return blocked ? null : <SpotlightOverlay />
 }

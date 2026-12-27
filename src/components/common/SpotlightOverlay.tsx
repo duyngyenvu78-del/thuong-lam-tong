@@ -3,6 +3,7 @@ import { FTUE_STEPS } from '../../data/story'
 import { useStore } from '../../store'
 import { macLaoAvatar } from '../../systems/avatar'
 import { claimGift } from '../../systems/engine'
+import { masterOf } from '../../systems/tick'
 import type { GameState } from '../../types/game'
 import InkButton from './InkButton'
 
@@ -15,7 +16,7 @@ interface Box {
 
 /** Mục tiêu đã làm xong từ trước (xem lại hướng dẫn) thì cho bấm "Tiếp" */
 function alreadyDone(g: GameState, event: string) {
-  const master = g.disciples.find((d) => d.isMaster)!
+  const master = masterOf(g)
   if (event === 'array:upgraded') return g.arrayLevel > 0
   if (event === 'train:tran') return g.disciples.some((d) => d.id === 'tran' && d.training)
   if (event === 'equip:done') return !g.inventory.greenwoodSword
@@ -89,7 +90,7 @@ export default function SpotlightOverlay() {
   const bottom = box ? box.top + box.height : 0
 
   return (
-    <div className="fixed inset-0 z-40 pointer-events-none" data-testid="ftue">
+    <div className="fixed inset-0 z-[55] pointer-events-none" data-testid="ftue">
       {box ? (
         <>
           <div className={`${dim} pointer-events-auto`} style={{ top: 0, left: 0, right: 0, height: Math.max(0, box.top) }} />

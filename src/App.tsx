@@ -16,7 +16,7 @@ import { createT } from './i18n'
 import { detectLocale } from './i18n/geo'
 import { StoreContext, type ConfirmOptions, type Store } from './store'
 import { configureAudio, playSfx, suspendAudio, unlockAudio } from './systems/audio'
-import { clearGame, loadGame, loadSettings, saveGame, saveSettings } from './systems/save'
+import { clearGame, clearLegacy, loadGame, loadSettings, saveGame, saveSettings } from './systems/save'
 import type { FtueState, GameState, Screen, Settings } from './types/game'
 
 export default function App() {
@@ -171,6 +171,7 @@ export default function App() {
   }
   const wipe = () => {
     setPanel(null)
+    clearLegacy()
     replaceGame(null)
     setScreen('title')
     toast(t('settings.wiped'))
@@ -211,7 +212,15 @@ export default function App() {
         {screen === 'creation' && <SectCreationScreen onCreated={() => setScreen('main')} />}
         {screen === 'offline' && <OfflineScreen onClaimed={enterMain} />}
         {screen === 'main' && game && (
-          <MainLayout onSettings={() => setPanel('settings')} onAway={() => setScreen('offline')} paused={panel !== null || modalOpen} />
+          <MainLayout
+            onSettings={() => setPanel('settings')}
+            onAway={() => setScreen('offline')}
+            onRestart={() => {
+              replaceGame(null)
+              setScreen('creation')
+            }}
+            paused={panel !== null || modalOpen}
+          />
         )}
       </div>
       {panel === 'settings' && (

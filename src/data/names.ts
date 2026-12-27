@@ -1,3 +1,5 @@
 /** Khóa tên dịch trong locales */
 export const FOUNDER_KEYS = { master: 'name.master', tran: 'name.tran', to: 'name.to' } as const
-export const RECRUIT_NAME_KEYS = ['name.r1', 'name.r2', 'name.r3', 'name.r4', 'name.r5']
+/** Họ: surname.0…, tên: given.m.0… / given.f.0… */
+export const SURNAME_COUNT = 10
+export const GIVEN_COUNT = 10

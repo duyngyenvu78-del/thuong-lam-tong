@@ -1,17 +1,23 @@
 export const APP_VERSION = 'v0.1.0'
 export const SAVE_KEY = 'tlt.save'
 export const SETTINGS_KEY = 'tlt.settings'
+export const LEGACY_KEY = 'tlt.legacy'
 export const GEO_TOAST_KEY = 'tlt.geoToast'
 
 export const DAYS_PER_SECOND = 6
 export const DAYS_PER_YEAR = 360
-export const DEADLINE_YEARS = 100
+export const DEADLINE_YEAR = 100
+export const GOAL_GRADE = 4
 export const START_STONES = 100
 export const OFFLINE_THRESHOLD_MS = 5 * 60_000
 export const OFFLINE_CAP_SECONDS = 12 * 3600
+export const OFFLINE_EFFICIENCY = 0.3
 export const SPEND_CONFIRM_OVER = 100
-export const EXPLORE_COOLDOWN_MS = 20_000
+export const LIFESPAN_WARNING = 15
 export const NAME_MIN = 2
 export const NAME_MAX = 18
-export const MAX_DISCIPLES = 8
+export const MAX_DISCIPLES = 16
+export const MAX_BUILDING = 10
+export const REFRESH_DAYS = 3 * DAYS_PER_YEAR
 export const GIFT_STONES = 50
+export const SELL_RATE = 0.4

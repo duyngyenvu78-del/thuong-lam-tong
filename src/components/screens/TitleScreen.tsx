@@ -50,7 +50,7 @@ export default function TitleScreen({ onResume, onNew, onStory, onSettings, onLa
               <InkButton variant="primary" className="min-h-16 w-full flex-col gap-0.5 border-2" onClick={onResume} data-testid="resume">
                 <span className="font-serif text-lg font-bold uppercase">{t('title.continue')}</span>
                 <span className="text-xs tabular-nums opacity-90">
-                  {t('title.summary', { year: calendar(game.days).year, grade: t(`grade.${game.grade}`), n: game.disciples.length, lt: formatNumber(game.stones) })}
+                  {t('title.summary', { year: calendar(game.days).year, grade: t(`grade.${game.grade}`), n: game.disciples.filter((d) => !d.fallen).length, lt: formatNumber(game.stones) })}
                 </span>
               </InkButton>
               <InkButton variant="ghost" className="w-full" onClick={newSect} data-testid="new-sect">{t('title.newSect')}</InkButton>

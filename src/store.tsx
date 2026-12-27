@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { GameState, Settings, TFunction } from './types/game'
+import type { GameState, Named, Settings, TFunction } from './types/game'
 
 export interface ConfirmOptions {
   title: string
@@ -24,8 +24,13 @@ export interface Store {
 export const StoreContext = createContext<Store | null>(null)
 export const useStore = () => useContext(StoreContext)!
 
-export const discipleName = (t: TFunction, d: { name?: string; nameKey?: string } | undefined) =>
-  d?.name ?? (d?.nameKey ? t(d.nameKey) : '?')
+export const discipleName = (t: TFunction, d: Partial<Named> | undefined) => {
+  if (!d) return '?'
+  if (d.name) return d.name
+  if (d.nameKey) return t(d.nameKey)
+  if (d.nameParts) return t('name.format', { s: t(`surname.${d.nameParts[0]}`), g: t(`given.${d.gender}.${d.nameParts[1]}`) })
+  return '?'
+}
 
 export const formatNumber = (n: number) => {
   const v = Math.floor(n)

@@ -1,110 +1,98 @@
-import { UserPlus } from 'lucide-react'
-import { useState } from 'react'
-import { MAX_DISCIPLES } from '../../data/config'
+import { useEffect, useState } from 'react'
 import { REALM_KEYS } from '../../data/realms'
+import { ELEMENTS } from '../../data/items'
 import { discipleName, useStore } from '../../store'
 import { discipleAvatar } from '../../systems/avatar'
-import { recruit } from '../../systems/engine'
-import type { Disciple } from '../../types/game'
-import InkButton from '../common/InkButton'
-import InkFrame from '../common/InkFrame'
+import { isFading, isReadyForTribulation, living } from '../../systems/tick'
+import type { TabId } from '../../types/game'
+import TribulationModal from '../common/TribulationModal'
+import DiscipleSheet from '../lineage/DiscipleSheet'
+import SectTree from '../lineage/SectTree'
 
-const ZOOMS = { fit: 0.75, full: 1, master: 1.2 }
-type Zoom = keyof typeof ZOOMS
-
-export default function LineageTab() {
-  const { t, game, update, emit } = useStore()
+export default function LineageTab({ go }: { go: (tab: TabId, discipleId?: string) => void }) {
+  const { t, game, emit } = useStore()
   const g = game!
+  const [mode, setMode] = useState<'tree' | 'list'>('tree')
   const [open, setOpen] = useState<string | null>(null)
-  const [zoom, setZoom] = useState<Zoom>('full')
-  const [master, ...others] = [...g.disciples].sort((a, b) => Number(b.isMaster) - Number(a.isMaster))
+  const [trial, setTrial] = useState<string | null>(null)
+  const [filter, setFilter] = useState({ realm: 'all', rank: 'all', element: 'all', fading: false })
+  const lesson = !g.ftue.completed && g.ftue.step === 2 ? g.ftue.sub : null
+
+  // Hướng dẫn: đóng phiếu chi tiết khi mục tiêu kế tiếp nằm ngoài nó
+  useEffect(() => {
+    if (!g.ftue.completed && (g.ftue.step !== 2 || g.ftue.sub === 3)) setOpen(null)
+  }, [g.ftue.step, g.ftue.sub, g.ftue.completed])
+  useEffect(() => {
+    if (lesson !== null) setMode('tree')
+  }, [lesson])
 
   const select = (id: string) => {
-    // Đang được hướng dẫn thì chạm luôn là mở, không đóng
-    setOpen(open === id && g.ftue.completed ? null : id)
-    emit(`open:${id}`)
-  }
-  const train = (id: string) => {
-    update((state) => {
-      const d = state.disciples.find((x) => x.id === id)!
-      d.training = g.ftue.completed ? !d.training : true
-    })
-    emit(`train:${id}`)
+    setOpen(id)
+    const d = g.disciples.find((x) => x.id === id)!
+    emit(`open:${d.isMaster ? 'master' : id}`)
   }
 
-  const card = (d: Disciple) => {
-    const expanded = open === d.id
-    return (
-      <InkFrame key={d.id} className={`${expanded ? 'col-span-2' : ''} ${d.isMaster ? 'mx-auto w-full max-w-64 !border-cinnabar/60' : ''} !p-2`}>
-        <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => select(d.id)} aria-expanded={expanded} data-ftue-target={`card-${d.id}`} data-testid={`card-${d.id}`}>
-          <img src={discipleAvatar(d.portrait)} alt="" className="size-12 shrink-0 rounded-full border border-gold-2" />
-          <span className="min-w-0">
-            <span className="block font-serif text-sm leading-tight font-bold">{discipleName(t, d)}</span>
-            <span className="block text-xs text-smoke">{t(d.isMaster ? 'role.master' : 'role.disciple')}</span>
-            <span className="block text-xs text-jade">{t('realm.layer', { realm: t(REALM_KEYS[d.realm]), n: d.layer })}</span>
-            {d.training && <span className="block text-xs font-medium text-cinnabar">{t('lineage.training')}</span>}
-          </span>
-        </button>
-        {expanded && (
-          <div className="animate-rise mt-2 border-t border-gold/40 pt-2 text-sm">
-            <dl className="grid grid-cols-2 gap-x-2 gap-y-1">
-              <dt className="text-smoke">{t('stat.root')}</dt>
-              <dd>{t(`root.${d.root}`)} · {t(`element.${d.element}`)}</dd>
-              <dt className="text-smoke">{t('stat.weapon')}</dt>
-              <dd>{d.weapon ? t(`item.${d.weapon}.name`) : t('common.none')}</dd>
-            </dl>
-            <p className="mt-1 flex justify-between gap-2 rounded bg-paper-2 px-2 py-1" data-ftue-target={d.isMaster ? 'lifespan' : undefined}>
-              <span className="text-smoke">{t('stat.lifespan')}</span>
-              <b className="tabular-nums">{t('stat.years', { a: Math.floor(d.age), b: d.lifespan })}</b>
-            </p>
-            {!d.isMaster && (
-              <InkButton className="mt-2 w-full" variant={d.training ? 'ghost' : 'jade'} onClick={() => train(d.id)} data-ftue-target={`train-${d.id}`} data-testid={`train-${d.id}`}>
-                {t(d.training ? 'lineage.stopTraining' : 'lineage.train')}
-              </InkButton>
-            )}
-          </div>
-        )}
-      </InkFrame>
-    )
-  }
+  const list = living(g).filter(
+    (d) =>
+      (filter.realm === 'all' || d.realm === Number(filter.realm)) &&
+      (filter.rank === 'all' || d.rank === filter.rank) &&
+      (filter.element === 'all' || d.element === filter.element) &&
+      (!filter.fading || isFading(d)),
+  )
+
+  const select_ = (key: 'realm' | 'rank' | 'element', options: [string, string][]) => (
+    <select value={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.value })} aria-label={t(`filter.${key}`)} data-testid={`filter-${key}`} className={`min-h-10 min-w-0 rounded-md border border-gold-2 bg-paper px-1 text-xs ${key === 'element' ? 'col-span-2' : ''}`}>
+      <option value="all">{t(`filter.${key}`)}</option>
+      {options.map(([value, label]) => (
+        <option key={value} value={value}>{label}</option>
+      ))}
+    </select>
+  )
 
   return (
-    <div className="relative h-full">
-      <div className="h-full overflow-auto p-3 pb-24">
-        <div style={{ zoom: ZOOMS[zoom] }} data-testid="tree">
-          {card(master)}
-          <svg viewBox="0 0 100 12" preserveAspectRatio="none" className="h-6 w-full text-gold-2" aria-hidden>
-            <path d="M50 0v6M25 12V6h50v6" fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke" />
-          </svg>
-          <div className="grid grid-cols-2 items-start gap-2">{others.map(card)}</div>
-          {g.recruitTokens > 0 && g.disciples.length < MAX_DISCIPLES && (
-            <InkButton variant="primary" className="mt-3 w-full" onClick={() => update(recruit)} data-testid="recruit">
-              <UserPlus className="size-4" /> {t('lineage.recruit', { n: g.recruitTokens })}
-            </InkButton>
-          )}
-        </div>
+    <div className="flex h-full flex-col">
+      <div className="grid shrink-0 grid-cols-2 gap-1 border-b border-gold/50 bg-paper-2 p-1">
+        {(['tree', 'list'] as const).map((m) => (
+          <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} data-testid={`lineage-${m}`} className={`min-h-9 rounded-md text-sm font-bold ${mode === m ? 'bg-jade text-paper' : 'text-smoke'}`}>
+            {t(`lineage.mode.${m}`)}
+          </button>
+        ))}
       </div>
-      <div className="absolute inset-x-0 bottom-4 flex justify-center px-3" data-testid="zoombar">
-        <div className="flex gap-1 rounded-lg border border-gold-2 bg-paper p-1 shadow-lg">
-          {(Object.keys(ZOOMS) as Zoom[]).map((z) => (
-            <button
-              key={z}
-              type="button"
-              aria-pressed={zoom === z}
-              onClick={() => {
-                setZoom(z)
-                if (z === 'master') {
-                  setOpen(master.id)
-                  requestAnimationFrame(() => document.querySelector(`[data-testid="card-${master.id}"]`)?.scrollIntoView({ block: 'center' }))
-                }
-              }}
-              className={`min-h-9 rounded-md px-3 text-xs font-medium ${zoom === z ? 'bg-jade text-paper' : 'text-ink'}`}
-            >
-              {t(`zoom.${z}`)}
-            </button>
-          ))}
-        </div>
+      <div className="min-h-0 flex-1">
+        {mode === 'tree' ? (
+          <SectTree list={g.disciples} focusId={lesson === 3 ? 'tran' : null} onSelect={(d) => !d.fallen && select(d.id)} />
+        ) : (
+          <div className="h-full overflow-y-auto p-3">
+            <div className="mb-2 grid grid-cols-2 gap-1.5">
+              {select_('realm', REALM_KEYS.map((k, i) => [String(i), t(k)]))}
+              {select_('rank', (['master', 'elder', 'inner', 'outer'] as const).map((r) => [r, t(`rank.${r}`)]))}
+              {select_('element', ELEMENTS.map((e) => [e, t(`element.${e}`)]))}
+            </div>
+            <label className="mb-2 flex min-h-9 items-center gap-2 text-sm">
+              <input type="checkbox" className="size-5 accent-jade" checked={filter.fading} onChange={(e) => setFilter({ ...filter, fading: e.target.checked })} data-testid="filter-fading" />
+              {t('filter.fading')}
+            </label>
+            {list.length === 0 && <p className="py-6 text-center text-sm text-smoke">{t('filter.empty')}</p>}
+            <ul className="grid gap-2">
+              {list.map((d) => (
+                <li key={d.id}>
+                  <button type="button" onClick={() => select(d.id)} className="flex w-full items-center gap-2 rounded-md border border-gold/60 p-2 text-left" data-testid="row">
+                    <img src={discipleAvatar(d.portrait, d.gender)} alt="" className="size-11 shrink-0 rounded-full border border-gold-2" />
+                    <span className="min-w-0 flex-1 text-xs">
+                      <b className="block font-serif text-sm">{discipleName(t, d)}</b>
+                      <span className="text-jade">{t(`rank.${d.rank}`)} · {t('realm.layer', { realm: t(REALM_KEYS[d.realm]), n: d.layer })}</span>
+                      <span className={`block tabular-nums ${isFading(d) ? 'font-bold text-cinnabar' : 'text-smoke'}`}>{t(`element.${d.element}`)} · {t('stat.years', { a: Math.floor(d.age), b: d.lifespan })}</span>
+                    </span>
+                    {isReadyForTribulation(g, d) && <span className="size-3 shrink-0 rounded-full bg-gold ring-2 ring-cinnabar" title={t('lineage.ready')} />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
+      {open && <DiscipleSheet id={open} onClose={() => setOpen(null)} onTrial={setTrial} go={go} />}
+      {trial && <TribulationModal discipleId={trial} onClose={() => setTrial(null)} />}
     </div>
   )
 }
