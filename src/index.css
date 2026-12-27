@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f5efe4;
+  --color-paper-2: #ece3d2;
+  --color-ink: #1e2421;
+  --color-jade: #1f4a42;
+  --color-jade-2: #2d665b;
+  --color-splash: #162e29;
+  --color-gold: #c5a265;
+  --color-gold-2: #b58f4e;
+  --color-cinnabar: #9e3b33;
+  --color-smoke: #5e6b66;
+  --font-serif: "Noto Serif", "Noto Serif CJK SC", "Noto Serif CJK JP", "Noto Serif CJK KR", "Songti SC", "Hiragino Mincho ProN", "Yu Mincho", "Nanum Myeongjo", SimSun, serif;
+  --font-sans: "Be Vietnam Pro", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Microsoft YaHei", "Malgun Gothic", system-ui, sans-serif;
+  --animate-drift: drift 40s ease-in-out infinite alternate;
+  --animate-sway: sway 4s ease-in-out infinite alternate;
+  --animate-fly: fly 26s linear infinite;
+  --animate-ink: ink 900ms ease-out both;
+  --animate-rise: rise 450ms ease-out both;
+  --animate-bolt: bolt 900ms steps(1) infinite;
+
+  @keyframes drift { from { transform: translateX(-6%); } to { transform: translateX(6%); } }
+  @keyframes sway { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+  @keyframes fly { from { transform: translateX(-30%); } to { transform: translateX(130%); } }
+  @keyframes ink { from { opacity: 0; filter: blur(8px); } to { opacity: 1; filter: blur(0); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes bolt { 0%, 40% { opacity: 0; } 10%, 25% { opacity: 1; } 18% { opacity: 0.2; } 70% { opacity: 0.7; } 80% { opacity: 0; } }
+}
+
+html, body { margin: 0; background: var(--color-splash); overscroll-behavior: none; }
+html.text-large { font-size: 18px; }
+body { font-family: var(--font-sans); color: var(--color-ink); -webkit-tap-highlight-color: transparent; }
+h1, h2, h3, .font-serif { font-family: var(--font-serif); }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+
+.paper {
+  background-color: var(--color-paper);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .2 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.pt-safe { padding-top: env(safe-area-inset-top); }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+
+.saver *, .saver *::before, .saver *::after { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
+
+/* Nền thủy mặc ngoài khung 430px (tablet/PC) */
+.ink-backdrop { position: fixed; inset: 0; overflow: hidden; background: linear-gradient(#cfd3c8, #7d918a 55%, #2d4a43); }
+.ink-backdrop div {
+  position: absolute; inset: -10%;
+  background:
+    radial-gradient(38% 16% at 18% 70%, rgb(22 46 41 / .55), transparent 70%),
+    radial-gradient(30% 24% at 84% 78%, rgb(22 46 41 / .6), transparent 70%),
+    radial-gradient(45% 10% at 70% 40%, rgb(245 239 228 / .65), transparent 70%);
+}
+.ink-backdrop div + div {
+  animation-duration: 65s; animation-direction: alternate-reverse;
+  background:
+    radial-gradient(42% 9% at 24% 46%, rgb(245 239 228 / .6), transparent 70%),
+    radial-gradient(26% 20% at 6% 90%, rgb(30 36 33 / .5), transparent 70%),
+    radial-gradient(34% 8% at 80% 62%, rgb(245 239 228 / .5), transparent 70%);
+}
